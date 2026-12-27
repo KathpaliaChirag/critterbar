@@ -83,7 +83,7 @@ pub fn draw(f: &Frame) -> Canvas {
         match f.theme {
             Theme::Sakura => cv.rect(x, y, 2, 1, rgba(0xffb7d5, 200)),
             Theme::Blockland => {
-                if (f.tick / 8 + seed) % 4 != 0 {
+                if !(f.tick / 8 + seed).is_multiple_of(4) {
                     cv.put(x, SKY - 4 - y % 9, rgba(0xfff08a, 220));
                 }
             }

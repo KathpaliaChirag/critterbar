@@ -183,7 +183,7 @@ pub fn ground(cv: &mut Canvas, theme: Theme, y: i32, h: i32) {
                 cv.put(x, y, rgb(p.edge));
                 cv.put(x, y + 1, rgb(0x5a3a6e));
                 for row in 3..h {
-                    if noise(x, row) % 97 == 0 {
+                    if noise(x, row).is_multiple_of(97) {
                         cv.put(x, y + row, rgb(0x8d86c9));
                     }
                 }
