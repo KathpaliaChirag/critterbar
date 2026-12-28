@@ -46,7 +46,7 @@ idol, shrine, dune, cafe, mecha, spirit, sunset.
 four blocks = Start · app icons = switch or minimise · CPU, RAM, battery · clock ·
 half circle = change world · X twice = quit
 
-The character stands on desktop icons only while the desktop is in front; otherwise it stays on the bar.
+The character stands on any desktop icon that is not covered by a window; with none in view it stays on the bar.
 It reads icon positions from Explorer and never moves them.
 
 ## how the failsafe works

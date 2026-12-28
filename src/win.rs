@@ -280,7 +280,12 @@ fn icons() -> Vec<Platform> {
                 {
                     continue;
                 }
-                found.push(Platform { left: r.left + origin.x, right: r.right + origin.x, top: r.top + origin.y });
+                let p = Platform { left: r.left + origin.x, right: r.right + origin.x, top: r.top + origin.y };
+                // Only icons you can actually see: not the ones behind a window.
+                let at = WindowFromPoint(POINT { x: (p.left + p.right) / 2, y: (r.top + r.bottom) / 2 + origin.y });
+                if at == list || class_of(at) == PET_CLASS {
+                    found.push(p);
+                }
             }
             VirtualFreeEx(process, remote, 0, MEM_RELEASE);
         }
@@ -441,13 +446,11 @@ impl Bar {
     }
 
     // CLAUDE 28-12-26 :: the character has its own small window and faster timer.
-    // Icons only count while the desktop is in front, otherwise it would be
-    // standing on things hidden behind your work.
+    // Icons hidden behind a window do not count, so it never stands on nothing.
     fn roam(&mut self, hwnd: HWND) {
         self.pet_frame = self.pet_frame.wrapping_add(1);
         if self.pet_frame % 30 == 1 {
-            let front = class_of(unsafe { GetForegroundWindow() });
-            self.platforms = if front == "Progman" || front == "WorkerW" { icons() } else { vec![] };
+            self.platforms = icons();
         }
         let mut pet = std::mem::replace(&mut self.pet, Roamer::new(0, 0, 1));
         pet.tick(&self.world());
@@ -696,6 +699,17 @@ pub fn command(args: &[String], replace: bool) -> Result<()> {
             Ok(())
         }
         Some("wallpaper") => wallpaper(&args[1..]),
+        // What the character can see to stand on, for when it ignores an icon.
+        Some("icons") => {
+            unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+            let found = icons();
+            let mut report = format!("visible icons: {}\n", found.len());
+            for p in found {
+                report += &format!("left {} right {} top {}\n", p.left, p.right, p.top);
+            }
+            std::fs::write(data_dir().join("icons.txt"), report)?;
+            Ok(())
+        }
         Some(other) => Err(format!("unknown command {other}").into()),
     }
 }
