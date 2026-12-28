@@ -2,10 +2,10 @@
 // The window is "layered": we hand Windows a whole picture with per-pixel alpha
 // about 20 times a second. Fully transparent pixels let clicks fall through, so
 // the character's walking strip never blocks the app underneath.
-use critterbar::art::Theme;
-use critterbar::canvas::over;
+use critterbar::art::{self, Theme};
+use critterbar::canvas::{over, Canvas};
 use critterbar::layout::{self, Frame, Status, Target, Zone, BAR, SKY, TOTAL};
-use critterbar::pet::Pet;
+use critterbar::roam::{Platform, Roamer, World};
 use critterbar::scene;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -13,6 +13,8 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
+use windows_sys::Win32::System::Memory::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::SystemInformation::*;
@@ -25,6 +27,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const CLASS: &str = "CritterBarWindow";
+const PET_CLASS: &str = "CritterBarPet";
+/// Screen pixels per sprite pixel for the roaming character.
+const PET_ZOOM: i32 = 4;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -38,7 +43,7 @@ fn data_dir() -> PathBuf {
 }
 
 fn load_theme() -> Theme {
-    std::fs::read_to_string(data_dir().join("theme.txt")).ok().and_then(|s| Theme::from_key(&s)).unwrap_or(Theme::Blockland)
+    std::fs::read_to_string(data_dir().join("theme.txt")).ok().and_then(|s| Theme::from_key(&s)).unwrap_or(Theme(0))
 }
 
 fn running() -> HWND {
@@ -218,11 +223,115 @@ fn idle_ms() -> u64 {
     }
 }
 
+// -------------------------------------------------------------- desktop icons
+
+// CLAUDE 28-12-26 :: the desktop is a list view owned by Explorer. To ask where
+// an icon is, the answer has to be written into Explorer's memory, so we borrow a
+// few bytes there, ask, and read them back. We only read; no icon is moved.
+fn icon_list() -> HWND {
+    unsafe {
+        let view = wide("SHELLDLL_DefView");
+        let mut host = FindWindowW(wide("Progman").as_ptr(), null());
+        let mut def = FindWindowExW(host, null_mut(), view.as_ptr(), null());
+        // With some wallpaper settings the view lives under a WorkerW instead.
+        let worker = wide("WorkerW");
+        host = null_mut();
+        while def.is_null() {
+            host = FindWindowExW(null_mut(), host, worker.as_ptr(), null());
+            if host.is_null() {
+                return null_mut();
+            }
+            def = FindWindowExW(host, null_mut(), view.as_ptr(), null());
+        }
+        FindWindowExW(def, null_mut(), wide("SysListView32").as_ptr(), null())
+    }
+}
+
+fn icons() -> Vec<Platform> {
+    const COUNT: u32 = 0x1004; // LVM_GETITEMCOUNT
+    const RECT_OF: u32 = 0x100E; // LVM_GETITEMRECT
+    let mut found = vec![];
+    let list = icon_list();
+    if list.is_null() {
+        return found;
+    }
+    let ask = |msg, w: usize, l: isize| unsafe {
+        let mut out = 0usize;
+        (SendMessageTimeoutW(list, msg, w, l, SMTO_ABORTIFHUNG, 100, &mut out) != 0).then_some(out)
+    };
+    unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(list, &mut pid);
+        let process = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE, 0, pid);
+        if process.is_null() {
+            return found;
+        }
+        let size = size_of::<RECT>();
+        let remote = VirtualAllocEx(process, null(), size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if !remote.is_null() {
+            let mut origin = POINT { x: 0, y: 0 };
+            ClientToScreen(list, &mut origin);
+            for i in 0..ask(COUNT, 0, 0).unwrap_or(0).min(200) {
+                // left = 1 means "the picture only, not the label".
+                let mut r = RECT { left: 1, top: 0, right: 0, bottom: 0 };
+                if WriteProcessMemory(process, remote, &r as *const _ as _, size, null_mut()) == 0
+                    || ask(RECT_OF, i, remote as isize).unwrap_or(0) == 0
+                    || ReadProcessMemory(process, remote, &mut r as *mut _ as _, size, null_mut()) == 0
+                {
+                    continue;
+                }
+                found.push(Platform { left: r.left + origin.x, right: r.right + origin.x, top: r.top + origin.y });
+            }
+            VirtualFreeEx(process, remote, 0, MEM_RELEASE);
+        }
+        CloseHandle(process);
+    }
+    found
+}
+
+fn class_of(hwnd: HWND) -> String {
+    let mut class = [0u16; 32];
+    let n = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), 32) }.max(0) as usize;
+    String::from_utf16_lossy(&class[..n])
+}
+
+/// Puts a finished picture on a layered window at a screen position.
+fn show(hwnd: HWND, big: &Canvas, at: POINT, extra: impl FnOnce(HDC, &mut [u32])) {
+    unsafe {
+        let screen = GetDC(null_mut());
+        let mem = CreateCompatibleDC(screen);
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = big.w;
+        info.bmiHeader.biHeight = -big.h; // negative = first row is the top
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        let mut bits = null_mut();
+        let dib = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        if !dib.is_null() {
+            let old = SelectObject(mem, dib);
+            let px = std::slice::from_raw_parts_mut(bits as *mut u32, big.px.len());
+            px.copy_from_slice(&big.px);
+            extra(mem, px);
+            let size = SIZE { cx: big.w, cy: big.h };
+            let from = POINT { x: 0, y: 0 };
+            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            UpdateLayeredWindow(hwnd, screen, &at, &size, mem, &from, 0, &blend, ULW_ALPHA);
+            SelectObject(mem, old);
+            DeleteObject(dib);
+        }
+        DeleteDC(mem);
+        ReleaseDC(null_mut(), screen);
+    }
+}
+
 // --------------------------------------------------------------------- the bar
 
 struct Bar {
     theme: Theme,
-    pet: Pet,
+    pet: Roamer,
+    platforms: Vec<Platform>,
+    pet_frame: u32,
     apps: Vec<App>,
     active: Option<usize>,
     hover: Option<Target>,
@@ -234,6 +343,8 @@ struct Bar {
     screen: (i32, i32),
     replace: bool,
     hidden: bool,
+    /// Set by the first click on X; cleared a few seconds later.
+    quit_asked: Option<u32>,
 }
 
 thread_local! {
@@ -261,16 +372,8 @@ impl Bar {
         }
         let front = unsafe { GetForegroundWindow() };
         let active = self.apps.iter().position(|a| a.hwnd == front);
-        if active != self.active {
-            // Walk over to the window you just switched to.
-            let z = layout::zones(self.width(), self.apps.len(), self.pet.x);
-            if let Some(t) = z.iter().find(|z| active.map(Target::Window) == Some(z.target)) {
-                self.pet.go_to(t.x + 5);
-            }
-            self.active = active;
-        }
-        self.pet.tick(self.width(), idle_ms());
-        self.zones = layout::zones(self.width(), self.apps.len(), self.pet.x);
+        self.active = active;
+        self.zones = layout::zones(self.width(), self.apps.len());
 
         // Get out of the way of full-screen videos and games.
         let full = unsafe {
@@ -284,7 +387,11 @@ impl Bar {
         };
         if full != self.hidden {
             self.hidden = full;
-            unsafe { ShowWindow(hwnd, if full { SW_HIDE } else { SW_SHOWNOACTIVATE }) };
+            unsafe {
+                let how = if full { SW_HIDE } else { SW_SHOWNOACTIVATE };
+                ShowWindow(hwnd, how);
+                ShowWindow(FindWindowW(wide(PET_CLASS).as_ptr(), null()), how);
+            }
         }
         if !full {
             self.paint(hwnd);
@@ -293,52 +400,76 @@ impl Bar {
 
     fn paint(&self, hwnd: HWND) {
         let art = layout::draw(&Frame {
-            width: self.width(), theme: self.theme, pet: &self.pet, windows: self.apps.len(),
+            width: self.width(), theme: self.theme, windows: self.apps.len(),
             active: self.active, hover: self.hover, status: &self.status, tick: self.tick,
+            confirm_quit: self.quit_asked.is_some_and(|t| self.tick.wrapping_sub(t) < 60),
         });
         let big = art.scaled(self.zoom);
-        unsafe {
-            let screen = GetDC(null_mut());
-            let mem = CreateCompatibleDC(screen);
-            let mut info: BITMAPINFO = std::mem::zeroed();
-            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-            info.bmiHeader.biWidth = big.w;
-            info.bmiHeader.biHeight = -big.h; // negative = first row is the top
-            info.bmiHeader.biPlanes = 1;
-            info.bmiHeader.biBitCount = 32;
-            let mut bits = null_mut();
-            let dib = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-            if !dib.is_null() {
-                let old = SelectObject(mem, dib);
-                let px = std::slice::from_raw_parts_mut(bits as *mut u32, big.px.len());
-                px.copy_from_slice(&big.px);
-                // App icons are drawn by Windows straight onto the enlarged picture.
-                for z in &self.zones {
-                    if let Target::Window(i) = z.target {
-                        let s = 16 * self.zoom;
-                        let (x, y) = ((z.x + 3) * self.zoom, (z.y + 2) * self.zoom);
-                        DrawIconEx(mem, x, y, self.apps[i].icon, s, s, 0, null_mut(), DI_NORMAL);
-                        // Old icons without transparency info leave alpha at 0; make them solid.
-                        for yy in y..(y + s).min(big.h) {
-                            for xx in x..(x + s).min(big.w) {
-                                let k = (yy * big.w + xx) as usize;
-                                if px[k] >> 24 == 0 {
-                                    px[k] = over(px[k] | 0xFF00_0000, big.px[k]);
-                                }
+        let at = POINT { x: 0, y: self.screen.1 - big.h };
+        show(hwnd, &big, at, |mem, px| {
+            // App icons are drawn by Windows straight onto the enlarged picture.
+            for z in &self.zones {
+                if let Target::Window(i) = z.target {
+                    let s = 16 * self.zoom;
+                    let (x, y) = ((z.x + 3) * self.zoom, (z.y + 2) * self.zoom);
+                    unsafe { DrawIconEx(mem, x, y, self.apps[i].icon, s, s, 0, null_mut(), DI_NORMAL) };
+                    // Old icons without transparency info leave alpha at 0; make them solid.
+                    for yy in y..(y + s).min(big.h) {
+                        for xx in x..(x + s).min(big.w) {
+                            let k = (yy * big.w + xx) as usize;
+                            if px[k] >> 24 == 0 {
+                                px[k] = over(px[k] | 0xFF00_0000, big.px[k]);
                             }
                         }
                     }
                 }
-                let size = SIZE { cx: big.w, cy: big.h };
-                let at = POINT { x: 0, y: self.screen.1 - big.h };
-                let from = POINT { x: 0, y: 0 };
-                let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-                UpdateLayeredWindow(hwnd, screen, &at, &size, mem, &from, 0, &blend, ULW_ALPHA);
-                SelectObject(mem, old);
-                DeleteObject(dib);
             }
-            DeleteDC(mem);
-            ReleaseDC(null_mut(), screen);
+        });
+    }
+
+    fn world(&self) -> World<'_> {
+        let mut c = POINT { x: 0, y: 0 };
+        unsafe { GetCursorPos(&mut c) };
+        World {
+            width: self.screen.0,
+            floor: self.screen.1 - BAR * self.zoom,
+            tall: art::SPRITE_H * PET_ZOOM,
+            platforms: &self.platforms,
+            cursor: (c.x, c.y),
+            idle_ms: idle_ms(),
+        }
+    }
+
+    // CLAUDE 28-12-26 :: the character has its own small window and faster timer.
+    // Icons only count while the desktop is in front, otherwise it would be
+    // standing on things hidden behind your work.
+    fn roam(&mut self, hwnd: HWND) {
+        self.pet_frame = self.pet_frame.wrapping_add(1);
+        if self.pet_frame % 30 == 1 {
+            let front = class_of(unsafe { GetForegroundWindow() });
+            self.platforms = if front == "Progman" || front == "WorkerW" { icons() } else { vec![] };
+        }
+        let mut pet = std::mem::replace(&mut self.pet, Roamer::new(0, 0, 1));
+        pet.tick(&self.world());
+        self.pet = pet;
+        let mut small = Canvas::new(art::SPRITE_W, art::SPRITE_H);
+        art::hero(&mut small, self.theme, self.pet.pose(), 0, 0, self.pet.face_left);
+        let big = small.scaled(PET_ZOOM);
+        show(hwnd, &big, POINT { x: self.pet.x - big.w / 2, y: self.pet.y - big.h }, |_, _| {});
+    }
+
+    fn scare(&mut self) {
+        let mut pet = std::mem::replace(&mut self.pet, Roamer::new(0, 0, 1));
+        pet.flee(&self.world());
+        self.pet = pet;
+    }
+
+    fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
+        let _ = std::fs::write(data_dir().join("theme.txt"), theme.key());
+        // If our wallpaper is in use, the desktop changes along with the bar.
+        if data_dir().join("wallpaper.before").exists() {
+            let _ = wallpaper(&[theme.key().to_string(), "--set".into()]);
         }
     }
 
@@ -367,14 +498,14 @@ impl Bar {
                     }
                 }
             }
-            Target::Theme => {
-                self.theme = self.theme.next();
-                let _ = std::fs::write(data_dir().join("theme.txt"), self.theme.key());
+            Target::Theme => self.set_theme(self.theme.next()),
+            // One stray click must not close the bar.
+            Target::Quit => {
+                if self.quit_asked.is_some_and(|t| self.tick.wrapping_sub(t) < 60) {
+                    unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+                }
+                self.quit_asked = Some(self.tick);
             }
-            Target::Pet => self.pet.jump(),
-            Target::Quit => unsafe {
-                PostMessageW(hwnd, WM_CLOSE, 0, 0);
-            },
         }
     }
 }
@@ -406,8 +537,22 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             }
         })
     };
+    if class_of(hwnd) == PET_CLASS {
+        match msg {
+            WM_TIMER => with(&mut |b| b.roam(hwnd)),
+            WM_LBUTTONDOWN => with(&mut |b| b.scare()),
+            WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+            _ => return DefWindowProcW(hwnd, msg, w, l),
+        }
+        return 0;
+    }
     match msg {
         WM_TIMER => with(&mut |b| b.step(hwnd)),
+        WM_RBUTTONUP => with(&mut |b| {
+            if b.hover == Some(Target::Theme) {
+                b.set_theme(b.theme.previous());
+            }
+        }),
         WM_MOUSEMOVE | WM_LBUTTONUP => with(&mut |b| {
             let x = (l & 0xFFFF) as i16 as i32 / b.zoom;
             let y = (l >> 16 & 0xFFFF) as i16 as i32 / b.zoom;
@@ -462,17 +607,24 @@ fn run(replace: bool) -> Result<()> {
             hide_taskbar();
         }
         reserve(hwnd, screen, BAR * zoom);
+        let pet_class = wide(PET_CLASS);
+        wc.lpszClassName = pet_class.as_ptr();
+        RegisterClassW(&wc);
+        let pet_window = CreateWindowExW(ex, pet_class.as_ptr(), pet_class.as_ptr(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), instance, null());
         let mut cpu = Cpu::default();
         let bar = Bar {
             theme: load_theme(),
-            pet: Pet::new(screen.0 / zoom / 2, GetTickCount()),
+            pet: Roamer::new(screen.0 / 2, screen.1 - BAR * zoom, GetTickCount()),
+            platforms: vec![], pet_frame: 0,
             apps: vec![], active: None, hover: None, zones: vec![],
-            status: status(&mut cpu), cpu, tick: 0, zoom, screen, replace, hidden: false,
+            status: status(&mut cpu), cpu, tick: 0, zoom, screen, replace, hidden: false, quit_asked: None,
         };
         debug_assert_eq!(TOTAL, SKY + BAR);
         BAR_STATE.with(|s| *s.borrow_mut() = Some(bar));
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         SetTimer(hwnd, 1, 50, None);
+        ShowWindow(pet_window, SW_SHOWNOACTIVATE);
+        SetTimer(pet_window, 1, 30, None);
         let mut m: MSG = std::mem::zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             TranslateMessage(&m);

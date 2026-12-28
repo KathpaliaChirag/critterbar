@@ -1,10 +1,9 @@
 // CLAUDE 28-12-26 :: decides where everything sits and draws one frame of the
 // bar. Drawing and clicking both use the same list of boxes, so what you see is
 // always what you can click.
-use crate::art::{self, Theme, SPRITE_H};
+use crate::art::{self, Theme};
 use crate::canvas::{noise, rgb, rgba, Canvas};
 use crate::font;
-use crate::pet::Pet;
 
 /// Sizes in art pixels (one art pixel is 2 or 3 screen pixels).
 pub const SKY: i32 = 22; // see-through strip the character walks in
@@ -19,7 +18,6 @@ pub enum Target {
     Window(usize),
     Theme,
     Quit,
-    Pet,
 }
 
 #[derive(Clone, Copy)]
@@ -40,7 +38,7 @@ pub struct Status {
 }
 
 /// The clickable boxes, left to right. Windows that do not fit are left out.
-pub fn zones(width: i32, windows: usize, pet_x: i32) -> Vec<Zone> {
+pub fn zones(width: i32, windows: usize) -> Vec<Zone> {
     let y = SKY + 2;
     let mut z = vec![Zone { target: Target::Start, x: 3, y, w: TILE, h: TILE }];
     let first = 3 + TILE + 5;
@@ -50,7 +48,6 @@ pub fn zones(width: i32, windows: usize, pet_x: i32) -> Vec<Zone> {
     }
     z.push(Zone { target: Target::Theme, x: width - 26, y: y + 1, w: 10, h: 10 });
     z.push(Zone { target: Target::Quit, x: width - 13, y: y + 1, w: 10, h: 10 });
-    z.push(Zone { target: Target::Pet, x: pet_x, y: SKY - SPRITE_H, w: 12, h: SPRITE_H });
     z
 }
 
@@ -61,36 +58,31 @@ pub fn hit(zones: &[Zone], x: i32, y: i32) -> Option<Target> {
 pub struct Frame<'a> {
     pub width: i32,
     pub theme: Theme,
-    pub pet: &'a Pet,
     pub windows: usize,
     pub active: Option<usize>,
     pub hover: Option<Target>,
     pub status: &'a Status,
+    /// X was clicked once; a second click closes.
+    pub confirm_quit: bool,
     /// Counts up each frame; drives petals and fireflies.
     pub tick: u32,
 }
 
 pub fn draw(f: &Frame) -> Canvas {
-    let p = f.theme.palette();
+    let p = f.theme.design();
+    let ink = rgb(0xfff6ea);
     let mut cv = Canvas::new(f.width, TOTAL);
     art::ground(&mut cv, f.theme, SKY, BAR);
 
-    // Drifting petals at night, fireflies over the turf.
+    // A few petals, snowflakes or sparks above the bar.
     for i in 0..(f.width / 60) {
         let seed = noise(i, 99);
         let x = ((seed % f.width.max(1) as u32) as i32 + (f.tick / (2 + seed % 3)) as i32) % f.width.max(1);
         let y = ((seed >> 8) as i32 + (f.tick / 5) as i32).rem_euclid(SKY);
-        match f.theme {
-            Theme::Sakura => cv.rect(x, y, 2, 1, rgba(0xffb7d5, 200)),
-            Theme::Blockland => {
-                if !(f.tick / 8 + seed).is_multiple_of(4) {
-                    cv.put(x, SKY - 4 - y % 9, rgba(0xfff08a, 220));
-                }
-            }
-        }
+        cv.rect(x, y, 2, 1, rgba(p.drift.1, 190));
     }
 
-    for z in zones(f.width, f.windows, f.pet.x) {
+    for z in zones(f.width, f.windows) {
         let lit = f.hover == Some(z.target);
         match z.target {
             Target::Start => {
@@ -113,18 +105,16 @@ pub fn draw(f: &Frame) -> Canvas {
             }
             Target::Quit => {
                 for d in 2..8 {
-                    let c = rgb(if lit { 0xff6b6b } else { p.ink });
+                    let c = if lit || f.confirm_quit { rgb(0xff6b6b) } else { ink };
                     cv.put(z.x + d, z.y + d, c);
                     cv.put(z.x + 9 - d, z.y + d, c);
                 }
             }
-            Target::Pet => {}
         }
     }
 
     // Right side: clock and date, then the little read-outs.
     let s = f.status;
-    let ink = rgb(p.ink);
     let right = f.width - 30;
     font::text(&mut cv, right - font::width(&s.time), SKY + 6, &s.time, ink);
     font::text(&mut cv, right - font::width(&s.date), SKY + 15, &s.date, rgb(p.accent));
@@ -134,17 +124,16 @@ pub fn draw(f: &Frame) -> Canvas {
     if let Some(b) = s.battery {
         font::text(&mut cv, left + 36, SKY + 6, &format!("BAT {b}%"), ink);
     }
-
-    let lift = f.pet.lift();
-    art::hero(&mut cv, f.theme, f.pet.pose(), f.pet.x, SKY - SPRITE_H - lift, f.pet.face_left);
-    if f.pet.pose() == art::Pose::Sleep {
-        let bob = (f.tick / 10 % 3) as i32;
-        font::text(&mut cv, f.pet.x + 12, 6 - bob, "Z", ink);
-    } else if f.hover == Some(Target::Pet) {
-        let hi = format!("HI! I AM {}", p.hero);
-        let x = (f.pet.x + 14).min(f.width - font::width(&hi) - 4);
-        cv.rect(x - 2, 0, font::width(&hi) + 4, 9, rgb(p.panel));
-        font::text(&mut cv, x, 2, &hi, ink);
+    // Say which world this is while the half circle is under the pointer.
+    let tip = match f.hover {
+        Some(Target::Theme) => Some(format!("{} - {}", p.name, p.hero)),
+        _ if f.confirm_quit => Some("CLICK X AGAIN TO CLOSE".into()),
+        _ => None,
+    };
+    if let Some(tip) = tip {
+        let x = f.width - font::width(&tip) - 6;
+        cv.rect(x - 3, SKY - 11, font::width(&tip) + 6, 9, rgb(p.panel));
+        font::text(&mut cv, x, SKY - 9, &tip, ink);
     }
     cv
 }
@@ -154,16 +143,15 @@ mod tests {
     use super::*;
     #[test]
     fn click_finds_what_is_drawn() {
-        let z = zones(960, 3, 400);
+        let z = zones(960, 3);
         assert_eq!(hit(&z, 4, SKY + 4), Some(Target::Start));
         assert_eq!(hit(&z, 31, SKY + 4), Some(Target::Window(0)));
-        assert_eq!(hit(&z, 405, SKY - 3), Some(Target::Pet));
         assert_eq!(hit(&z, 600, 1), None);
     }
     #[test]
     fn too_many_windows_never_cover_the_clock() {
         for width in [200, 640, 960] {
-            for z in zones(width, 100, 0) {
+            for z in zones(width, 100) {
                 if matches!(z.target, Target::Window(_)) {
                     assert!(z.x + z.w <= width - RIGHT);
                 }

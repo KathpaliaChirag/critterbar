@@ -8,10 +8,10 @@
 // Release builds have no console window; CLI commands still report errors by exit code.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-use critterbar::art::Theme;
-use critterbar::canvas::{over, Canvas};
+use critterbar::art::{self, Theme};
+use critterbar::canvas::{over, rgb, Canvas};
+use critterbar::font;
 use critterbar::layout::{self, Frame, Status};
-use critterbar::pet::Pet;
 use critterbar::scene;
 use std::path::Path;
 
@@ -33,19 +33,38 @@ fn save_png(path: &Path, cv: &Canvas) -> Result<(), Box<dyn std::error::Error>> 
     Ok(())
 }
 
+// CLAUDE 28-12-26 :: one sheet with every wallpaper and one with every bar, so
+// all designs can be compared at a glance.
+fn paste(sheet: &mut Canvas, part: &Canvas, x0: i32, y0: i32) {
+    for y in 0..part.h {
+        for x in 0..part.w {
+            sheet.put(x0 + x, y0 + y, part.get(x, y));
+        }
+    }
+}
+
 fn preview() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all("docs")?;
-    for theme in [Theme::Blockland, Theme::Sakura] {
+    let count = Theme::all().count() as i32;
+    let mut walls = Canvas::new(1280, (count + 3) / 4 * 180);
+    let mut bars = Canvas::new(960, count * layout::TOTAL * 2);
+    for theme in Theme::all() {
+        let i = theme.0 as i32;
+        // Painted at 320x180 art pixels, the same picture a 1280x720 screen gets.
+        let mut wall = scene::wallpaper(theme, 1280, 720);
+        let label = format!("{} - {}", theme.design().name, theme.design().hero);
+        wall.rect(3, 3, font::width(&label) + 6, 11, rgb(0x101018));
+        font::text(&mut wall, 6, 6, &label, rgb(0xffffff));
+        paste(&mut walls, &wall, i % 4 * 320, i / 4 * 180);
         let status = Status { time: "21:07".into(), date: "MON 28".into(), cpu: 12, ram: 61, battery: Some(84) };
-        let pet = Pet::new(190, 7);
-        let bar = layout::draw(&Frame {
-            width: 480, theme, pet: &pet, windows: 5, active: Some(1),
-            hover: Some(layout::Target::Pet), status: &status, tick: 40,
+        let mut bar = layout::draw(&Frame {
+            width: 480, theme, windows: 5, active: Some(1), hover: None, status: &status, tick: 40, confirm_quit: false,
         });
-        save_png(Path::new(&format!("docs/bar-{}.png", theme.key())), &bar.scaled(3))?;
-        let wall = scene::wallpaper(theme, 1280, 720).scaled(scene::ZOOM);
-        save_png(Path::new(&format!("docs/wallpaper-{}.png", theme.key())), &wall)?;
+        art::hero(&mut bar, theme, art::Pose::Stand, 190, layout::SKY - art::SPRITE_H, false);
+        paste(&mut bars, &bar.scaled(2), 0, i * layout::TOTAL * 2);
     }
+    save_png(Path::new("docs/wallpapers.png"), &walls)?;
+    save_png(Path::new("docs/bars.png"), &bars)?;
     Ok(())
 }
 

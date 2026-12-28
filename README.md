@@ -3,20 +3,18 @@
 Rust + raw Win32, for Windows 11. Written by **Claude** (Anthropic's AI) for Chirag to study;
 the comments are a learning journal.
 
-A character walks along the top of your taskbar, goes over to whichever window you switch to,
-jumps when you click them and dozes off when you step away. Two worlds, one click apart.
+A character roams your desktop, hops from icon to icon, darts away when your pointer comes close
+and dozes off when you step away. Sixteen worlds, one click apart.
 
-**Blockland**, with Moss the lantern carrier:
+## sixteen worlds
 
-![Blockland bar](docs/bar-blockland.png)
-![Blockland wallpaper](docs/wallpaper-blockland.png)
+Click the half circle on the bar (right-click goes back). Each has its own character, bar and wallpaper.
 
-**Sakura Night**, with Yuzu the fox-eared courier:
+![all wallpapers](docs/wallpapers.png)
+![all bars](docs/bars.png)
 
-![Sakura bar](docs/bar-sakura.png)
-![Sakura wallpaper](docs/wallpaper-sakura.png)
-
-Both characters and every pixel are original and drawn by code. No game or anime assets.
+All characters and pixels are original and drawn by code, in anime and block-world styles.
+None is taken from a game or a show.
 
 ## the one rule
 
@@ -35,15 +33,21 @@ Needs [Rust](https://rustup.rs). With MinGW GCC instead of Visual Studio, use th
 |---|---|
 | `--quit` | close the bar (same as the X button) |
 | `--restore` | close the bar and bring the Windows taskbar back |
-| `wallpaper [blockland\|sakura]` | paint a wallpaper at your screen size into `%APPDATA%\CritterBar` |
-| `wallpaper blockland --set` | paint it and use it |
+| `wallpaper [name]` | paint a wallpaper at your screen size into `%APPDATA%\CritterBar` |
+| `wallpaper neon --set` | paint it and use it |
 | `wallpaper --undo` | go back to the wallpaper you had before |
 | `preview` | regenerate the pictures above into `docs/` |
+
+Names for `wallpaper`: blockland, sakura, neon, ronin, starbound, witch, tidepool, frost, ember,
+idol, shrine, dune, cafe, mecha, spirit, sunset.
 
 ## on the bar
 
 four blocks = Start · app icons = switch or minimise · CPU, RAM, battery · clock ·
-half circle = change world · X = quit · click the character = jump
+half circle = change world · X twice = quit
+
+The character stands on desktop icons only while the desktop is in front; otherwise it stays on the bar.
+It reads icon positions from Explorer and never moves them.
 
 ## how the failsafe works
 
@@ -66,15 +70,16 @@ It is a day-old hobby project. Keep `--restore` in mind.
 | file | read | question to answer |
 |---|---|---|
 | `src/canvas.rs` | pixels and blending | why store colour already multiplied by alpha? |
-| `src/art.rs` | characters typed as text | why are the legs separate from the body? |
-| `src/pet.rs` | the walking state machine | what makes it fall asleep? |
+| `src/designs.rs` | the sixteen designs as data | why a table instead of sixteen functions? |
+| `src/art.rs` | text pictures into pixels | why are the legs separate from the body? |
+| `src/roam.rs` | running, leaping and fleeing | why pick the landing spot before jumping? |
 | `src/layout.rs` | one list for drawing and clicking | what would go wrong with two lists? |
 | `src/scene.rs` | wallpapers from sine waves | how do smooth hills turn blocky? |
 | `src/win.rs` | the Windows half | why start the guard *before* hiding the taskbar? |
 
 ## add your own character
 
-Edit the letter pictures in `src/art.rs` (12 wide, one letter = one pixel), then
+Copy an entry in `src/designs.rs` and edit its letter picture (12 wide, one letter = one pixel), then
 `cargo run -- preview`. `cargo test` catches a row with the wrong width.
 
 ## license

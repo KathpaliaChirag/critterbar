@@ -3,7 +3,8 @@
 // can be tested without opening a window. main.rs + win.rs are the Windows half.
 pub mod art;
 pub mod canvas;
+pub mod designs;
 pub mod font;
 pub mod layout;
-pub mod pet;
+pub mod roam;
 pub mod scene;
