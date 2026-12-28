@@ -6,6 +6,26 @@ the comments are a learning journal.
 A character roams your desktop, hops from icon to icon, darts away when your pointer comes close
 and dozes off when you step away. Nineteen worlds, one click apart.
 
+## Tidebound: a sea on your desktop
+
+A second program in this repo, and a small game rather than a bar. It runs beside
+whatever taskbar you use, at the bottom of your desktop, underneath your windows.
+
+![Tidebound](docs/tidebound.png)
+
+- **Captain Marlo** hooks floating barrels for gold when you click them.
+- **Bosun Ottilie** throws the anchor at the sea serpent. Three hits sends it away.
+- **Old Fennick** casts a line where you click the water.
+- Click the ship for a cheer. Right-click the ship to leave.
+
+```
+cargo run --release --bin tidebound
+cargo run --release --bin tidebound -- --quit
+```
+
+The score is kept in `%APPDATA%\Tidebound\log.txt`. Crew, ship and serpent are
+original. Code: rules and drawing in `src/voyage.rs`, window in `src/bin/tidebound.rs`.
+
 ## nineteen worlds
 
 Click the half circle on the bar (right-click goes back). Each has its own character, bar and wallpaper.

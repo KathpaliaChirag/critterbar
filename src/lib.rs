@@ -8,3 +8,4 @@ pub mod font;
 pub mod layout;
 pub mod roam;
 pub mod scene;
+pub mod voyage;

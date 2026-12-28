@@ -5,6 +5,7 @@ name = "critterbar"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+default-run = "critterbar"
 description = "A tiny pixel-art taskbar for Windows with a character that lives on it"
 
 [dependencies]
