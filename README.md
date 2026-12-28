@@ -4,9 +4,9 @@ Rust + raw Win32, for Windows 11. Written by **Claude** (Anthropic's AI) for Chi
 the comments are a learning journal.
 
 A character roams your desktop, hops from icon to icon, darts away when your pointer comes close
-and dozes off when you step away. Sixteen worlds, one click apart.
+and dozes off when you step away. Nineteen worlds, one click apart.
 
-## sixteen worlds
+## nineteen worlds
 
 Click the half circle on the bar (right-click goes back). Each has its own character, bar and wallpaper.
 
@@ -14,7 +14,7 @@ Click the half circle on the bar (right-click goes back). Each has its own chara
 ![all bars](docs/bars.png)
 
 All characters and pixels are original and drawn by code, in anime and block-world styles.
-None is taken from a game or a show.
+None is taken from a game or a show. The last three are an original sea-adventure crew.
 
 ## the one rule
 
@@ -39,7 +39,8 @@ Needs [Rust](https://rustup.rs). With MinGW GCC instead of Visual Studio, use th
 | `preview` | regenerate the pictures above into `docs/` |
 
 Names for `wallpaper`: blockland, sakura, neon, ronin, starbound, witch, tidepool, frost, ember,
-idol, shrine, dune, cafe, mecha, spirit, sunset.
+idol, shrine, dune, cafe, mecha, spirit, sunset,
+captain, lookout, galley.
 
 ## on the bar
 
@@ -70,7 +71,7 @@ It is a day-old hobby project. Keep `--restore` in mind.
 | file | read | question to answer |
 |---|---|---|
 | `src/canvas.rs` | pixels and blending | why store colour already multiplied by alpha? |
-| `src/designs.rs` | the sixteen designs as data | why a table instead of sixteen functions? |
+| `src/designs.rs` | the nineteen designs as data | why a table instead of nineteen functions? |
 | `src/art.rs` | text pictures into pixels | why are the legs separate from the body? |
 | `src/roam.rs` | running, leaping and fleeing | why pick the landing spot before jumping? |
 | `src/layout.rs` | one list for drawing and clicking | what would go wrong with two lists? |

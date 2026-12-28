@@ -123,6 +123,37 @@ fn prop(cv: &mut Canvas, d: &Design, x: i32, y: i32, i: i32) {
                 cv.rect(x - 11, y - 27, 32, 3, rgb(a));
             }
         }
+        Prop::Palm => {
+            // The trunk leans a little more the higher it goes.
+            let h = 34 + v;
+            for row in 0..h {
+                cv.rect(x + row * row / 200, y - row, 4, 1, rgb(if row % 6 == 0 { 0x6a4a28 } else { b }));
+            }
+            let (tx, ty) = (x + h * h / 200 + 2, y - h);
+            for step in 0..18 {
+                let droop = step * step / 26;
+                cv.rect(tx - step, ty + droop - 2, 2, 3, rgb(a));
+                cv.rect(tx + step, ty + droop - 2, 2, 3, rgb(a));
+                cv.rect(tx - step / 2, ty - step / 2 + droop / 2, 3, 2, rgb(a));
+            }
+            cv.disc(tx, ty + 2, 2, rgb(0x6a4a28));
+        }
+        Prop::Ship => {
+            // Every third spot holds a small sailing boat.
+            if i % 3 == 0 {
+                for row in 0..9 {
+                    cv.rect(x - 18 + row, y - 14 + row, 38 - row * 2, 1, rgb(a));
+                }
+                cv.rect(x, y - 52, 2, 38, rgb(a));
+                for row in 0..28 {
+                    cv.rect(x + 3, y - 48 + row, 4 + row / 2, 1, rgb(b));
+                }
+                for row in 6..28 {
+                    cv.rect(x - 1 - row / 2, y - 48 + row, row / 2, 1, rgb(b));
+                }
+                cv.rect(x + 2, y - 55, 8, 4, rgb(0x3fbfbf));
+            }
+        }
         Prop::Cactus => {
             cv.rect(x, y - 24 - v, 5, 26 + v, rgb(a));
             cv.rect(x - 7, y - 16, 7, 3, rgb(a));

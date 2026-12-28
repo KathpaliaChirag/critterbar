@@ -9,7 +9,7 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Orb { Sun, Moon, Planet, BlockSun }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Prop { BlockTree, Blossom, Pine, Tower, Crystal, Lantern, Bamboo, Coral, Gate, Cactus }
+pub enum Prop { BlockTree, Blossom, Pine, Tower, Crystal, Lantern, Bamboo, Coral, Gate, Cactus, Palm, Ship }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Drift { Petals, Fireflies, Snow, Rain, Bubbles, Stars }
 
@@ -45,7 +45,7 @@ const BODY_PACK: [&str; 5] = ["..xcccccc...", ".xxctttccs..", ".xxctttcc...", ".
 const BODY_DRESS: [&str; 5] = ["....ttt.....", "...cccccs...", "..scccccc...", "..cccccccc..", ".tttttttttt."];
 const BODY_ARMOR: [&str; 5] = ["..xxccccxx..", "..xccttccs..", "..sccttcc...", "...tttttt...", "...cc..cc..."];
 
-pub static DESIGNS: [Design; 16] = [
+pub static DESIGNS: [Design; 19] = [
     Design {
         key: "blockland", name: "BLOCKLAND", hero: "MOSS",
         head: [".....hh.....", "....hHHh....", "...HHHHHH...", "..HHHHHHHH..", "..HHssssHH..", "..HsessesH..", "..HsssssssH.", "...HssssH..."],
@@ -173,5 +173,30 @@ pub static DESIGNS: [Design; 16] = [
         panel: 0x2e2148, edge: 0xff9f68, tile: 0x47336a, active: 0x8a4f8a, accent: 0xffd29a,
         sky: (0x3a3f8a, 0xff9f68), far: 0x6a3f6f, near: 0x2e2148, orb: (Orb::Sun, 0xffe0a0),
         prop: (Prop::Tower, 0x47336a, 0xffd29a), drift: (Drift::Petals, 0xffd0a0), block: 2,
+    },
+    // CLAUDE 28-12-26 :: an original sea-adventure crew of our own.
+    Design {
+        key: "captain", name: "HIGH SEAS", hero: "CAPTAIN BRINE",
+        head: ["...HHHHHH...", "..HHHxxHHH..", ".HHHHHHHHHH.", "HHttttttttHH", "..hssssssh..", "..hsessesh..", "..hsssssshh.", "...hhhhhh..."],
+        body: BODY_COAT, wear: [0x23284a, 0xd8dde8, 0x5a2f7a, 0xe0b040, 0xf4f4f4, 0x2a2230], skin: 0xd8a47c,
+        panel: 0x5a3b28, edge: 0xe0b040, tile: 0x76503a, active: 0x2a6f8f, accent: 0xffdc8a,
+        sky: (0x2f6fb0, 0xffd9a8), far: 0x2f7f9f, near: 0x1f5f86, orb: (Orb::Sun, 0xfff2c0),
+        prop: (Prop::Ship, 0x6b4430, 0xf2ead8), drift: (Drift::Bubbles, 0xe8fbff), block: 2,
+    },
+    Design {
+        key: "lookout", name: "PALM COVE", hero: "GALE",
+        head: ["....xxxx....", "...xxxxxxx..", "..HHHHHHHHx.", ".HHHhHHhHHH.", ".HHssssssHH.", ".HHsessesHH.", ".HH.ssss.HH.", ".H...ss...H."],
+        body: BODY_SCARF, wear: [0x4a3a8a, 0x8a7ad0, 0x2f9a8a, 0xf4f0e0, 0xc0e050, 0x3a3048], skin: 0xa86e4c,
+        panel: 0x6a5232, edge: 0x6fd08a, tile: 0x87693f, active: 0x2f8a8a, accent: 0xfff0b0,
+        sky: (0x49b0d8, 0xe8fbf0), far: 0x2f9fb0, near: 0xe6c988, orb: (Orb::Sun, 0xfffbe0),
+        prop: (Prop::Palm, 0x2f9a5a, 0x8a6236), drift: (Drift::Petals, 0xffffff), block: 2,
+    },
+    Design {
+        key: "galley", name: "MIDNIGHT HARBOUR", hero: "PEPPER",
+        head: ["...tttttt...", "..tttttttt..", "..tttttttt..", "...tttttt...", "..HHssssHH..", "..HsessesH..", "..ssssssss..", "...sxxxxs..."],
+        body: BODY_DRESS, wear: [0x7a2f3a, 0xb85a5a, 0xf4f0ea, 0xffffff, 0xd9734a, 0x23304a], skin: 0xf0c098,
+        panel: 0x1c2438, edge: 0xffb45a, tile: 0x2c3a58, active: 0x3a6a9a, accent: 0xffd590,
+        sky: (0x0a1030, 0x35508a), far: 0x14325a, near: 0x0c2240, orb: (Orb::Moon, 0xf4f0d8),
+        prop: (Prop::Ship, 0x3a2a38, 0xcfd8ea), drift: (Drift::Stars, 0xfff0c0), block: 2,
     },
 ];
