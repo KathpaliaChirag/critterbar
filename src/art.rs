@@ -100,7 +100,7 @@ pub fn ground(cv: &mut Canvas, theme: Theme, y: i32, h: i32) {
         let drip = if d.block >= 8 { 1 + (noise(x / 2, 7) % 3) as i32 } else { 0 };
         cv.rect(x, y, 1, 2 + drip, rgb(d.edge));
         for row in 5..h {
-            if noise(x / 2, row / 2) % 13 == 0 {
+            if noise(x / 2, row / 2).is_multiple_of(13) {
                 cv.put(x, y + row, rgb(d.tile));
             }
         }

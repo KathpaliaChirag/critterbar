@@ -75,7 +75,7 @@ fn prop(cv: &mut Canvas, d: &Design, x: i32, y: i32, i: i32) {
             cv.rect(x, y - h, w, h + 2, rgb(a));
             for wy in (y - h + 3..y - 2).step_by(6) {
                 for wx in (x + 2..x + w - 2).step_by(5) {
-                    if noise(wx, wy) % 3 == 0 {
+                    if noise(wx, wy).is_multiple_of(3) {
                         cv.rect(wx, wy, 2, 3, rgb(b));
                     }
                 }
@@ -180,7 +180,7 @@ pub fn wallpaper(theme: Theme, width: i32, height: i32) -> Canvas {
     cv.rect(0, floor, w, 3, rgb(d.edge));
     for y in (floor + 3)..h {
         for x in 0..w {
-            if noise(x / 4, y / 4) % 5 == 0 {
+            if noise(x / 4, y / 4).is_multiple_of(5) {
                 cv.put(x, y, rgb(d.tile));
             }
         }
